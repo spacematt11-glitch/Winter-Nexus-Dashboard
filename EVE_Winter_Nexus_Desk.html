@@ -103,7 +103,9 @@ img.ico{background:#000;border-radius:2px}.tile button{min-height:0;height:28px;
 </div><p class="mute" style="margin:10px 0 0"><small id="myn"></small></p></details></div>
 <main class="in">
 <nav class="ptabs" role="tablist" aria-label="Sections"><button role="tab" data-p="trade-ins" id="tb-trade">Trade-ins</button><button role="tab" data-p="arbitrage" id="tb-arb">Arbitrage</button><button role="tab" data-p="alerts" id="tb-al">Alerts</button><button role="tab" data-p="optimize" id="tb-op">Optimization</button><button role="tab" data-p="my-orders" id="tb-me">My orders</button><button role="tab" data-p="holdings" id="tb-hd">Holdings</button><button role="tab" data-p="projections" id="tb-pj">Projections</button><button role="tab" data-p="blueprints" id="tb-bp">Blueprints</button><button role="tab" data-p="profit" id="tb-pf">Profit</button></nav>
-<div class="pane" data-p="trade-ins"><section id="moves" style="padding:18px 0 0" hidden></section><section id="results" style="padding-top:12px"><div class="head"><h2 id="rt">Store offers</h2><div class="grid" style="grid-template-columns:repeat(4,auto)">
+<div class="pane" data-p="trade-ins"><section id="moves" style="padding:18px 0 0" hidden></section><details id="spend" open style="margin:14px 0 4px"><summary><b>Spend my components</b>: the most profitable mix of trade-ins that the markets can absorb</summary>
+<div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:10px 0"><label>Cryonic Components<input id="spc" inputmode="numeric" placeholder="e.g. 12000" style="width:150px"></label><label>True Cryonic Components<input id="spx" inputmode="numeric" placeholder="e.g. 300" style="width:150px"></label><button id="sph" class="alt" title="Use the amounts from your Holdings">From holdings</button></div>
+<div id="spo"></div></details><section id="results" style="padding-top:12px"><div class="head"><h2 id="rt">Store offers</h2><div class="grid" style="grid-template-columns:repeat(4,auto)">
 <label>Risk<select id="rf"><option value="2" selected>All<option value="1">Low and medium<option value="0">Low only</select></label>
 <label>Paid with<select id="tf"><option value="">Either component<option value="C">Cryonic<option value="X">True Cryonic</select></label><button id="full" class="alt">All columns</button><button id="csv" class="alt" disabled>Save CSV</button></div></div>
 <p id="rn" class="mute">Loading live prices for every offer in the event store.</p>
@@ -1076,6 +1078,35 @@ function pfRender(){const P=$('pfsum');if(!P)return;const c=S(),sp=store.get('wn
  const hid=pfHidden();$('pfh').innerHTML=`${R.unl&&scope!='all'?`${isk(-R.unl)} of fees couldn't be linked to an item and are left out of this view. `:''}${hid.size?`${uN(hid.size)} item${hid.size>1?'s':''} hidden. <button class="alt" id="pfun" style="height:26px;min-height:0;padding:0 10px;font-size:12px">Show all again</button>`:''}`;
  for(const b of document.querySelectorAll('.pfx'))b.onclick=()=>{const h=pfHidden();h.add(+b.dataset.t);store.set('wnx-pfx',[...h]);pfRender()};if($('pfun'))$('pfun').onclick=()=>{store.set('wnx-pfx',[]);pfRender()};
  $('pfm').textContent=PF.busy?PF.msg:`${uN(R.n)} transactions saved${R.first?' since '+new Date(R.first).toLocaleDateString([],{day:'numeric',month:'short'}):''}. Wallet read ${tm(PF.at)}.`}
+/* ---- spend planner: where your components make the most, spread so every item sells ---- */
+function spendPlan(C0,X0,c){const out=[],keepC=v=>v*(1-c.tax);
+ const cb=bk(TOK.C).b[0],xb=bk(TOK.X).b[0],cVal=cb?keepC(cb[0]):0,xVal=Math.max(xb?keepC(xb[0]):0,3*cVal);// a True is worth at least three Cryonic
+ const Q=[];
+ for(const o of OFFERS){const id=D.ids.get(o.name);if(!id||D.refused.has(id))continue;const ser=series(D.hist.get(id),90),V=ser.slice(-7).reduce((a,d)=>a+d.vol,0)/7;
+  const capU=c.out=='inst'?bk(o.name).b.reduce((a,x)=>a+x[1],0):Math.floor(V*c.share*c.days+1e-9),maxR=Math.floor(capU/o.per);if(maxR<1)continue;
+  // value of each extra run with the components already paid for: later runs sell lower into the book
+  const runs=Math.min(maxR,400),step=Math.max(1,Math.ceil(runs/40)),pts=[[0,0]];
+  for(let k=step;k<=runs;k+=step){const e=price1(o,k*o.per,c,{c:1e-9});if(e.no)break;pts.push([k,e.profit])}
+  if(pts.length<2)continue;const marg=[];for(let i=1;i<pts.length;i++){const d=(pts[i][1]-pts[i-1][1])/(pts[i][0]-pts[i-1][0]);for(let k=pts[i-1][0];k<pts[i][0];k++)marg.push(d)}
+  Q.push({o,id,V,capU,maxR:marg.length,marg,i:0,runs:0,val:0})}
+ let C=C0,X=X0;const ce=t=>t=='X'?3:1;// value compared per Cryonic-equivalent
+ for(let guard=0;guard<5000;guard++){let best=null,bv=-Infinity;
+  for(const q of Q){if(q.i>=q.marg.length)continue;const o=q.o,need=o.n,canPay=o.t=='X'?X>=need:C+3*X>=need;if(!canPay)continue;
+   const v=q.marg[q.i]/(need*ce(o.t)),floor=o.t=='X'?xVal/3:cVal;if(q.marg[q.i]<=need*(o.t=='X'?xVal:cVal))continue;if(v>bv){bv=v;best=q}}
+  if(!best)break;const o=best.o;if(o.t=='X')X-=o.n;else{const fromC=Math.min(C,o.n),rest=o.n-fromC;C-=fromC;if(rest>0){const x=Math.ceil(rest/3);X-=x;C+=x*3-rest;best.swap=(best.swap||0)+x}}
+  best.val+=best.marg[best.i];best.i++;best.runs++}
+ const used=Q.filter(q=>q.runs).map(q=>{const o=q.o,units=q.runs*o.per,e=price1(o,units,c,{c:1e-9}),bd=build(o,units,c),comp=q.runs*o.n,sellV=comp*(o.t=='X'?xVal:cVal);
+  return{o,id:q.id,runs:q.runs,units,comp,t:o.t,swap:q.swap||0,e,net:e.profit,vsSell:e.profit-sellV,days:c.out=='inst'?0:units/Math.max(1e-9,q.V*c.share),V:q.V,capU:q.capU,bd,mats:e.mc+e.jf,s:e.s}}).sort((a,b)=>b.net-a.net);
+ return{used,leftC:C,leftX:X,cVal,xVal,usedC:C0-C,usedX:X0-X}}
+function spendRender(){const T=$('spo');if(!T||!D)return;const c=S(),C0=Math.max(0,Math.floor(num($('spc').value)||0)),X0=Math.max(0,Math.floor(num($('spx').value)||0));store.set('wnx-spend',{c:C0,x:X0});
+ if(!C0&&!X0){T.innerHTML='<p class="mute">Enter how many components you have.</p>';return}
+ const P=spendPlan(C0,X0,c),tot=P.used.reduce((a,u)=>a+u.net,0),gain=P.used.reduce((a,u)=>a+u.vsSell,0),mats=P.used.reduce((a,u)=>a+u.mats,0),top=P.used[0],share=tot>0&&top?top.net/tot:0,slot=P.used.reduce((a,u)=>a+(u.bd?u.bd.slotH:0),0);
+ const sellAll=C0*P.cVal+X0*P.xVal,leftV=P.leftC*P.cVal+P.leftX*P.xVal;
+ T.innerHTML=`<div class="cap"><div class="c big"><span>Plan value</span><b>${isk(tot+leftV)}</b><span>after fees and materials${leftV?', leftovers sold':''}</span></div><div class="c"><span>vs selling all components now</span><b class="${tot+leftV-sellAll>=0?'Low':'High'}">${sg(tot+leftV-sellAll)}</b><span>${isk(sellAll)} at the top buy orders</span></div><div class="c"><span>Components used</span><b>${uN(P.usedC)} C${P.usedX?` + ${uN(P.usedX)} True`:''}</b><span>${P.leftC||P.leftX?`${uN(P.leftC)} C, ${uN(P.leftX)} True left`:'all used'}</span></div><div class="c"><span>Markets</span><b>${P.used.length}</b><span>${top?`biggest is ${pct(share,0)} of the value`:''}</span></div><div class="c"><span>Materials and fees</span><b>${isk(mats)}</b><span>${slot?`${(slot/Math.max(1,c.slots)).toFixed(1)} h on ${c.slots} slots`:'no building'}</span></div></div>
+ ${P.used.length?`<div class="tiles">${P.used.map(u=>`<div class="tile act"><div class="th">${ICO(u.id,44)}<div><div class="tn">${esc(u.o.name)}</div><div class="ts">${uN(u.runs)} trade-in${u.runs>1?'s':''} × ${uN(u.o.n)} ${u.t=='X'?'True':'Cryonic'}${u.swap?` · swap ${uN(u.swap)} True`:''}</div></div></div>
+  <div class="tb">${chip(`Make ${uN(u.units)}`,'act')}<div><span>Profit</span><b class="bn Low">${isk(u.net)}</b></div><div><span>vs selling comps</span><b class="bn ${u.vsSell>=0?'Low':'High'}">${sg(u.vsSell)}</b></div></div>
+  <div class="kv"><div><span>${c.out=='inst'?'Sell to orders':'List at'}</span><b>${isk(u.s)}</b></div><div><span>Per component</span><b>${isk(u.net/Math.max(1,u.comp))}</b></div><div><span>Days to sell</span><b>${c.out=='inst'?'now':u.days<1?'< 1':u.days.toFixed(1)}</b></div><div><span>Market cap</span><b>${uN(u.capU)}</b></div><div><span>Vol/day</span><b>${vf(u.V)}</b></div><div><span>Materials</span><b>${u.mats?isk(u.mats):'–'}</b></div></div></div>`).join('')}</div>`:'<p class="mute">No store offer pays more than selling the components to buy orders right now, within what the markets can absorb.</p>'}
+ <p class="mute" style="font-size:13px">${P.leftC||P.leftX?`Left over: ${uN(P.leftC)} Cryonic and ${uN(P.leftX)} True. Selling them to the top buy orders gives about ${isk(leftV)}; keep them if you expect better offers or prices. `:''}Each item is capped at ${c.out=='inst'?'the buy orders on the market':`what you can sell in ${c.days} days at your ${pct(c.share,0)} share of its daily volume`}, so the plan spreads across markets instead of flooding one. Change Sell window, Your share or How you sell in Settings to plan differently.</p>`}
 /* ---- backup: settings to a text file and back, so clearing browser data loses nothing ---- */
 const BK_SKIP=/^(wnx-keep|wnx-auth|wnx-pkce|wnx-ally-.*|wnx-dog1|wnx-pj1|wnx-pj2|wnx-tn|wnx-eqn2|emd-names)$/;
 function bkKeys(){const K=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^(wnx-|emd-)/.test(k)&&!BK_SKIP.test(k))K.push(k)}return K.sort()}
@@ -1151,7 +1182,7 @@ let alertN=0;
 function readout(best,c){const cell=(l,v,s,k='')=>`<div class="c ${k}"><span>${l}</span><b>${v}</b><span>${s}</span></div>`,o=c.src=='order',nw=t=>{const k=bk(TOK[t]),x=o?k.b:k.s,v=c.my[t]||(x[0]?o?bidUp(x[0][0]):x[0][0]:null);return[v,c.my[t]?'your own price':x[0]?o?`beats ${price(x[0][0])} × ${uN(top1(x)[1])}`:`${uN(top1(x)[1])} units at that price`:'no orders']},C=nw('C'),X=nw('X');
  $('ro').hidden=false;$('ro').firstElementChild.innerHTML=(best?cell('Best move: max profit',isk(best.plan.max),`${isk(best.plan.safe)} cautious`,'big')+cell('Make',`<a href="#detail" data-o="${OFFERS.indexOf(best.o)}">${best.q.toLocaleString('en-US')} × ${esc(best.o.name)}</a>`,`${best.plan.short}. Spend ${isk(best.plan.spend)}${best.bd?`, build ${span(best.bd.total)}`:''}`):cell('Best move','None','nothing is worth making now'))
  +cell(o?'Bid for Cryonic':'Cryonic from sellers',C[0]?price(C[0]):'–',C[1])+cell(o?'Bid for True':'True from sellers',X[0]?price(X[0]):'–',X[1])+cell('Cheaper route',C[0]&&X[0]?C[0]<=X[0]/3?'Buy Cryonic':'Buy True, swap':'–',X[0]?`True ÷ 3 is ${price(Math.round(X[0]/3))}`:'')+cell('Alerts',`<a href="#away">${alertN}</a>`,D.hubs?'checked '+tm(D.hat):'checking hubs…')}
-function table(){if(!D)return;const c=S();comps(c);try{holdRender()}catch{}try{projRender()}catch{}try{bpRender()}catch{}try{pfRender()}catch{}
+function table(){if(!D)return;const c=S();comps(c);try{spendRender()}catch{}try{holdRender()}catch{}try{projRender()}catch{}try{bpRender()}catch{}try{pfRender()}catch{}
  const all=OFFERS.filter(o=>!o.gone&&(!$('tf').value||o.t==$('tf').value)).map(o=>study(o,c));dead=all.filter(r=>r.no);const ok=all.filter(r=>!r.no);rows=ok.filter(r=>RK[r.risk]<=+$('rf').value);
  rows.sort((x,y)=>{const a=val(x,sort.k),b=val(y,sort.k);if(a==null)return 1;if(b==null)return -1;return(typeof a=='string'?a.localeCompare(b):a==b?0:a-b)*sort.d});
  const every=OFFERS.filter(o=>!o.gone).map(o=>study(o,c)).filter(r=>!r.no);LAST=every;deals(every,c);hubComps();myRender();alerts(every);moves(every,c);
@@ -1243,5 +1274,6 @@ $('pfsc').onchange=()=>{store.set('wnx-pfscope',$('pfsc').value);pfRender()};
 {const v=store.get('wnx-tgm');if(v){$('tgm').value=v;$('tgm2').value=v}}$('tgm2').onchange=()=>{$('tgm').value=$('tgm2').value;$('tgm').onchange()};$('tgm').onchange=()=>{$('tgm2').value=$('tgm').value;store.set('wnx-tgm',$('tgm').value);projRender();try{holdRender()}catch{}try{bpRender()}catch{}try{alerts()}catch{}};
 $('ltdl').innerHTML=SANSHA.map(x=>`<option value="${esc(x[0])}">`).join('');$('lta').onclick=ltwAdd;$('ltn').onkeydown=e=>{if(e.key=='Enter')ltwAdd()};$('ltu').onchange=()=>{const W=ltwGet();W.u=Math.max(0,num($('ltu').value)||0);store.set('wnx-ltw',W);ltwRender();alerts()};ltwRender();
 $('bks').onclick=bkSave;$('bkr').onclick=()=>$('bkf').click();$('bkf').onchange=()=>{const f=$('bkf').files[0];if(f)bkLoad(f);$('bkf').value=''};bkNote();
+{const v=store.get('wnx-spend');if(v){$('spc').value=v.c||'';$('spx').value=v.x||''}}for(const i of['spc','spx'])$(i).addEventListener('input',()=>{clearTimeout(window.__spt);window.__spt=setTimeout(spendRender,400)});$('sph').onclick=()=>{const H=heldList(),g=id=>H.filter(h=>h.id==id).reduce((a,h)=>a+h.q,0);$('spc').value=g(98839)||'';$('spx').value=g(98840)||'';spendRender()};
 }
 </script></body></html>
